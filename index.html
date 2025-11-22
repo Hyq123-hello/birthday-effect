@@ -1,0 +1,536 @@
+﻿<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>密码验证+HTML5+Canvas 3D烟花生日特效</title>
+
+  <style>
+    html,body{
+      margin:0px;
+      width:100%;
+      height:100%;
+      overflow:hidden;
+      background:#000;
+    }
+    /* 密码框样式 */
+    #passwordContainer{
+      position:absolute;
+      top:0;
+      left:0;
+      width:100%;
+      height:100%;
+      background:#000;
+      z-index:99999; /* 最上层显示 */
+      display:flex;
+      flex-direction:column;
+      justify-content:center;
+      align-items:center;
+      color:white;
+      font-family:"微软雅黑",sans-serif;
+    }
+    #passwordInput{
+      padding:15px 30px;
+      font-size:24px;
+      border:2px solid #fff;
+      border-radius:8px;
+      background:transparent;
+      color:white;
+      margin-bottom:20px;
+      text-align:center;
+      width:300px;
+    }
+    #passwordInput:focus{
+      outline:none;
+      border-color:#ffd700; /* 聚焦时金色边框 */
+    }
+    #submitBtn{
+      padding:12px 40px;
+      font-size:20px;
+      border:2px solid #fff;
+      border-radius:8px;
+      background:transparent;
+      color:white;
+      cursor:pointer;
+      transition:all 0.3s;
+    }
+    #submitBtn:hover{
+      background:#ffd700;
+      border-color:#ffd700;
+      color:#000;
+      font-weight:bold;
+    }
+    #errorTip{
+      color:#ff4444;
+      font-size:18px;
+      margin-top:15px;
+      opacity:0; /* 默认隐藏错误提示 */
+    }
+  </style>
+
+</head>
+<body>
+<!-- 密码验证容器 -->
+<div id="passwordContainer">
+  <h1>请输入访问密码</h1>
+  <input type="password" id="passwordInput" placeholder="输入密码后回车或点击确认">
+  <button id="submitBtn">确认访问</button>
+  <div id="errorTip">密码错误！请输入正确密码</div>
+</div>
+
+<canvas id="fireworksCanvas" style="position:absolute;width:100%;height:100%;z-index:8888;display:none"></canvas>
+<canvas id="textCanvas" style="position:absolute;width:100%;height:100%;z-index:9999;display:none"></canvas>
+
+<!-- 音乐元素：添加循环播放的背景音乐 -->
+<audio id="bgMusic" loop autoplay style="display:none">
+  <source src="music/happybirthday_hakimi.mp3" type="audio/mp3">
+  你的浏览器不支持音频播放
+</audio>
+
+<script>
+  // 密码验证核心逻辑
+  const correctPassword = "20051124"; // 正确密码
+  const passwordContainer = document.getElementById("passwordContainer");
+  const passwordInput = document.getElementById("passwordInput");
+  const submitBtn = document.getElementById("submitBtn");
+  const errorTip = document.getElementById("errorTip");
+  const fireworksCanvas = document.getElementById("fireworksCanvas");
+  const textCanvas = document.getElementById("textCanvas");
+  const bgMusic = document.getElementById("bgMusic");
+
+  // 验证密码函数
+  function verifyPassword(){
+    const inputPassword = passwordInput.value.trim();
+    if(inputPassword === correctPassword){
+      // 密码正确：隐藏密码框，显示特效和音乐
+      passwordContainer.style.display = "none";
+      fireworksCanvas.style.display = "block";
+      textCanvas.style.display = "block";
+      bgMusic.style.display = "block";
+
+      // 触发音乐播放（解决自动播放限制）
+      bgMusic.play().catch(e => {
+        console.log('音乐自动播放被限制，点击页面触发播放');
+        document.body.addEventListener('click', () => {
+          bgMusic.play();
+        }, {once: true});
+      });
+
+      // 初始化并启动特效
+      initFireworksVars();
+      initTextVars();
+      fireworkFrame();
+      textFrame();
+      startCountdown();
+    }else{
+      // 密码错误：显示提示，清空输入框
+      errorTip.style.opacity = "1";
+      passwordInput.value = "";
+      // 3秒后隐藏错误提示
+      setTimeout(() => {
+        errorTip.style.opacity = "0";
+      }, 3000);
+    }
+  }
+
+  // 点击确认按钮验证
+  submitBtn.addEventListener("click", verifyPassword);
+
+  // 按回车键验证
+  passwordInput.addEventListener("keydown", (e) => {
+    if(e.key === "Enter"){
+      verifyPassword();
+    }
+  });
+
+  // ========== 3D烟花动画模块 ==========
+  let pi, fwCtx, fwCx, fwCy, playerZ, playerX, playerY, playerVX, playerVY, playerVZ;
+  let pitch, yaw, pitchV, yawV, scale, seedTimer, seedInterval, seedLife, gravity;
+  let seeds, sparkPics, s, sparks, pow1, pow2, pow3, pow4, fwFrames;
+
+  function initFireworksVars(){
+    pi=Math.PI;
+    fwCtx=fireworksCanvas.getContext("2d");
+    fireworksCanvas.width=fireworksCanvas.clientWidth;
+    fireworksCanvas.height=fireworksCanvas.clientHeight;
+    fwCx=fireworksCanvas.width/2;
+    fwCy=fireworksCanvas.height/2;
+    playerZ=-25;
+    playerX=playerY=playerVX=playerVY=playerVZ=pitch=yaw=pitchV=yawV=0;
+    scale=600;
+    seedTimer=0;seedInterval=5,seedLife=100;gravity=.02;
+    seeds=new Array();
+    sparkPics=new Array();
+    s="https://cantelope.org/NYE/";
+    for(let i=1;i<=10;++i){
+      let sparkPic=new Image();
+      sparkPic.src=s+"spark"+i+".png";
+      sparkPics.push(sparkPic);
+    }
+    sparks=new Array();
+    pow1=new Audio(s+"pow1.ogg");
+    pow2=new Audio(s+"pow2.ogg");
+    pow3=new Audio(s+"pow3.ogg");
+    pow4=new Audio(s+"pow4.ogg");
+    fwFrames = 0;
+  }
+
+  function rasterizePoint(x,y,z){
+    let p,d;
+    x-=playerX;
+    y-=playerY;
+    z-=playerZ;
+    p=Math.atan2(x,z);
+    d=Math.sqrt(x*x+z*z);
+    x=Math.sin(p-yaw)*d;
+    z=Math.cos(p-yaw)*d;
+    p=Math.atan2(y,z);
+    d=Math.sqrt(y*y+z*z);
+    y=Math.sin(p-pitch)*d;
+    z=Math.cos(p-pitch)*d;
+    let rx1=-1000,ry1=1,rx2=1000,ry2=1,rx3=0,ry3=0,rx4=x,ry4=z;
+    let uc=(ry4-ry3)*(rx2-rx1)-(rx4-rx3)*(ry2-ry1);
+    if(!uc) return {x:0,y:0,d:-1};
+    let ua=((rx4-rx3)*(ry1-ry3)-(ry4-ry3)*(rx1-rx3))/uc;
+    let ub=((rx2-rx1)*(ry1-ry3)-(ry2-ry1)*(rx1-rx3))/uc;
+    if(!z)z=.000000001;
+    if(ua>0&&ua<1&&ub>0&&ub<1){
+      return {
+        x:fwCx+(rx1+ua*(rx2-rx1))*scale,
+        y:fwCy+y/z*scale,
+        d:Math.sqrt(x*x+y*y+z*z)
+      };
+    }else{
+      return {x:fwCx+(rx1+ua*(rx2-rx1))*scale, y:fwCy+y/z*scale, d:-1};
+    }
+  }
+
+  function spawnSeed(){
+    let seed=new Object();
+    seed.x=-50+Math.random()*100;
+    seed.y=25;
+    seed.z=-50+Math.random()*100;
+    seed.vx=.1-Math.random()*.2;
+    seed.vy=-1.5;
+    seed.vz=.1-Math.random()*.2;
+    seed.born=fwFrames;
+    seeds.push(seed);
+  }
+
+  function splode(x,y,z){
+    let t=5+parseInt(Math.random()*150);
+    let sparkV=1+Math.random()*2.5;
+    let type=parseInt(Math.random()*3);
+    let pic1,pic2,pic3;
+    switch(type){
+      case 0:
+        pic1=parseInt(Math.random()*10);
+        break;
+      case 1:
+        pic1=parseInt(Math.random()*10);
+        do{ pic2=parseInt(Math.random()*10); }while(pic2==pic1);
+        break;
+      case 2:
+        pic1=parseInt(Math.random()*10);
+        do{ pic2=parseInt(Math.random()*10); }while(pic2==pic1);
+        do{ pic3=parseInt(Math.random()*10); }while(pic3==pic1 || pic3==pic2);
+        break;
+    }
+    for(let m=1;m<t;++m){
+      let spark=new Object();
+      spark.x=x; spark.y=y; spark.z=z;
+      let p1=pi*2*Math.random();
+      let p2=pi*Math.random();
+      let v=sparkV*(1+Math.random()/6)
+      spark.vx=Math.sin(p1)*Math.sin(p2)*v;
+      spark.vz=Math.cos(p1)*Math.sin(p2)*v;
+      spark.vy=Math.cos(p2)*v;
+      switch(type){
+        case 0: spark.img=sparkPics[pic1]; break;
+        case 1: spark.img=sparkPics[parseInt(Math.random()*2)?pic1:pic2]; break;
+        case 2:
+          switch(parseInt(Math.random()*3)){
+            case 0: spark.img=sparkPics[pic1]; break;
+            case 1: spark.img=sparkPics[pic2]; break;
+            case 2: spark.img=sparkPics[pic3]; break;
+          }
+          break;
+      }
+      spark.radius=25+Math.random()*50;
+      spark.alpha=1;
+      spark.trail=new Array();
+      sparks.push(spark);
+    }
+    let pow;
+    switch(parseInt(Math.random()*4)){
+      case 0: pow=new Audio(s+"pow1.ogg"); break;
+      case 1: pow=new Audio(s+"pow2.ogg"); break;
+      case 2: pow=new Audio(s+"pow3.ogg"); break;
+      case 3: pow=new Audio(s+"pow4.ogg"); break;
+    }
+    let d=Math.sqrt((x-playerX)*(x-playerX)+(y-playerY)*(y-playerY)+(z-playerZ)*(z-playerZ));
+    pow.volume=1.5/(1+d/10);
+    pow.play();
+  }
+
+  function doFireworksLogic(){
+    if(seedTimer<fwFrames){
+      seedTimer=fwFrames+seedInterval*Math.random()*10;
+      spawnSeed();
+    }
+    for(let i=0;i<seeds.length;++i){
+      seeds[i].vy+=gravity;
+      seeds[i].x+=seeds[i].vx;
+      seeds[i].y+=seeds[i].vy;
+      seeds[i].z+=seeds[i].vz;
+      if(fwFrames-seeds[i].born>seedLife){
+        splode(seeds[i].x,seeds[i].y,seeds[i].z);
+        seeds.splice(i,1);
+      }
+    }
+    for(let i=0;i<sparks.length;++i){
+      if(sparks[i].alpha>0 && sparks[i].radius>5){
+        sparks[i].alpha-=.01;
+        sparks[i].radius/=1.02;
+        sparks[i].vy+=gravity;
+        let point=new Object();
+        point.x=sparks[i].x;
+        point.y=sparks[i].y;
+        point.z=sparks[i].z;
+        if(sparks[i].trail.length){
+          let x=sparks[i].trail[sparks[i].trail.length-1].x;
+          let y=sparks[i].trail[sparks[i].trail.length-1].y;
+          let z=sparks[i].trail[sparks[i].trail.length-1].z;
+          let d=((point.x-x)*(point.x-x)+(point.y-y)*(point.y-y)+(point.z-z)*(point.z-z));
+          if(d>9){
+            sparks[i].trail.push(point);
+          }
+        }else{
+          sparks[i].trail.push(point);
+        }
+        if(sparks[i].trail.length>5)sparks[i].trail.splice(0,1);
+        sparks[i].x+=sparks[i].vx;
+        sparks[i].y+=sparks[i].vy;
+        sparks[i].z+=sparks[i].vz;
+        sparks[i].vx/=1.075;
+        sparks[i].vy/=1.075;
+        sparks[i].vz/=1.075;
+      }else{
+        sparks.splice(i,1);
+      }
+    }
+    let p=Math.atan2(playerX,playerZ);
+    let d=Math.sqrt(playerX*playerX+playerZ*playerZ);
+    d+=Math.sin(fwFrames/80)/1.25;
+    let t=Math.sin(fwFrames/200)/40;
+    playerX=Math.sin(p+t)*d;
+    playerZ=Math.cos(p+t)*d;
+    yaw=pi+p+t;
+  }
+
+  function drawFireworks(){
+    fwCtx.clearRect(0,0,fwCx*2,fwCy*2);
+
+    fwCtx.fillStyle="#ff8";
+    for(let i=-100;i<100;i+=3){
+      for(let j=-100;j<100;j+=4){
+        let x=i;let z=j;let y=25;
+        let point=rasterizePoint(x,y,z);
+        if(point.d!=-1){
+          let size=250/(1+point.d);
+          let d = Math.sqrt(x * x + z * z);
+          let a = 0.75 - Math.pow(d / 100, 6) * 0.75;
+          if(a>0){
+            fwCtx.globalAlpha = a;
+            fwCtx.fillRect(point.x-size/2,point.y-size/2,size,size);
+          }
+        }
+      }
+    }
+    fwCtx.globalAlpha=1;
+    for(let i=0;i<seeds.length;++i){
+      let point=rasterizePoint(seeds[i].x,seeds[i].y,seeds[i].z);
+      if(point.d!=-1){
+        let size=200/(1+point.d);
+        fwCtx.fillRect(point.x-size/2,point.y-size/2,size,size);
+      }
+    }
+    let point1=new Object();
+    for(let i=0;i<sparks.length;++i){
+      let point=rasterizePoint(sparks[i].x,sparks[i].y,sparks[i].z);
+      if(point.d!=-1){
+        let size=sparks[i].radius*200/(1+point.d);
+        if(sparks[i].alpha<0)sparks[i].alpha=0;
+        if(sparks[i].trail.length){
+          point1.x=point.x;
+          point1.y=point.y;
+          switch(sparks[i].img){
+            case sparkPics[0]:fwCtx.strokeStyle="#f84";break;
+            case sparkPics[1]:fwCtx.strokeStyle="#84f";break;
+            case sparkPics[2]:fwCtx.strokeStyle="#8ff";break;
+            case sparkPics[3]:fwCtx.strokeStyle="#fff";break;
+            case sparkPics[4]:fwCtx.strokeStyle="#4f8";break;
+            case sparkPics[5]:fwCtx.strokeStyle="#f44";break;
+            case sparkPics[6]:fwCtx.strokeStyle="#f84";break;
+            case sparkPics[7]:fwCtx.strokeStyle="#84f";break;
+            case sparkPics[8]:fwCtx.strokeStyle="#fff";break;
+            case sparkPics[9]:fwCtx.strokeStyle="#44f";break;
+          }
+          for(let j=sparks[i].trail.length-1;j>=0;--j){
+            let point2=rasterizePoint(sparks[i].trail[j].x,sparks[i].trail[j].y,sparks[i].trail[j].z);
+            if(point2.d!=-1){
+              fwCtx.globalAlpha=j/sparks[i].trail.length*sparks[i].alpha/2;
+              fwCtx.beginPath();
+              fwCtx.moveTo(point1.x,point1.y);
+              fwCtx.lineWidth=1+sparks[i].radius*10/(sparks[i].trail.length-j)/(1+point2.d);
+              fwCtx.lineTo(point2.x,point2.y);
+              fwCtx.stroke();
+              point1.x=point2.x;
+              point1.y=point2.y;
+            }
+          }
+        }
+        fwCtx.globalAlpha=sparks[i].alpha;
+        fwCtx.drawImage(sparks[i].img,point.x-size/2,point.y-size/2,size,size);
+      }
+    }
+  }
+
+  function fireworkFrame(){
+    if(fwFrames>100000){
+      seedTimer=0;
+      fwFrames=0;
+    }
+    fwFrames++;
+    drawFireworks();
+    doFireworksLogic();
+    requestAnimationFrame(fireworkFrame);
+  }
+
+  // ========== 倒计时与粒子文字模块 ==========
+  let textCtx, textCx, textCy, countdownNum, text, fontSize, particleGap, particleRadius;
+  let particles, isCountdownActive, isTextReady, countdownShowDelay, textShowDelay;
+
+  function initTextVars(){
+    textCtx=textCanvas.getContext('2d');
+    textCanvas.width=textCanvas.clientWidth;
+    textCanvas.height=textCanvas.clientHeight;
+    textCx=textCanvas.width/2;
+    textCy=textCanvas.height/2;
+    countdownNum = 3; // 倒计时秒数
+    text = "祝你生日快乐！"; // 最终显示的文字
+    fontSize = 150; // 文字大小调整为150px
+    particleGap = 8; // 粒子间距缩小，让文字更密集
+    particleRadius = 4; // 粒子半径增大
+    particles = [];
+    isCountdownActive = true; // 倒计时是否激活
+    isTextReady = false;
+    countdownShowDelay = 0;
+    textShowDelay = countdownNum * 1000 + 500;
+  }
+
+  // 绘制倒计时
+  function drawCountdown(){
+    if(!isCountdownActive) return;
+    textCtx.clearRect(0,0,textCanvas.width,textCanvas.height);
+    textCtx.font = `${fontSize}px "微软雅黑", sans-serif`;
+    textCtx.textAlign = 'center';
+    textCtx.textBaseline = 'middle';
+    textCtx.fillStyle = 'white';
+    textCtx.fillText(countdownNum, textCx, textCy);
+  }
+
+  // 生成文字粒子
+  function createTextParticles(){
+    textCtx.clearRect(0,0,textCanvas.width,textCanvas.height);
+    textCtx.font = `${fontSize}px "微软雅黑", sans-serif`;
+    textCtx.textAlign = 'center';
+    textCtx.textBaseline = 'middle';
+    textCtx.fillStyle = 'white';
+    textCtx.fillText(text, textCx, textCy);
+
+    const imageData = textCtx.getImageData(0, 0, textCanvas.width, textCanvas.height);
+    const data = imageData.data;
+    particles = [];
+
+    for (let y = 0; y < textCanvas.height; y += particleGap) {
+      for (let x = 0; x < textCanvas.width; x += particleGap) {
+        const index = (y * textCanvas.width + x) * 4;
+        if (data[index] > 128) {
+          particles.push({
+            x: x,
+            y: y,
+            targetX: x,
+            targetY: y,
+            vx: 0,
+            vy: 0,
+            alpha: 0,
+            radius: particleRadius
+          });
+        }
+      }
+    }
+    isTextReady = true;
+    isCountdownActive = false;
+  }
+
+  // 绘制粒子文字
+  function drawTextParticles(){
+    if(!isTextReady) return;
+    textCtx.clearRect(0,0,textCanvas.width,textCanvas.height);
+
+    for(let i=0; i<particles.length; i++){
+      const p = particles[i];
+      p.alpha = Math.min(1, p.alpha + 0.02);
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vx *= 0.9;
+      p.vy *= 0.9;
+
+      textCtx.globalAlpha = p.alpha;
+      textCtx.fillStyle = 'white';
+      textCtx.beginPath();
+      textCtx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+      textCtx.fill();
+    }
+  }
+
+  function textFrame(){
+    if(isCountdownActive){
+      drawCountdown();
+    } else {
+      drawTextParticles();
+    }
+    requestAnimationFrame(textFrame);
+  }
+
+  // 启动倒计时逻辑
+  function startCountdown(){
+    let currentCount = countdownNum;
+    const countdownInterval = setInterval(() => {
+      currentCount--;
+      countdownNum = currentCount;
+      if(currentCount <= 0){
+        clearInterval(countdownInterval);
+        createTextParticles();
+      }
+    }, 1000);
+  }
+
+  // ========== 窗口大小调整适配 ==========
+  window.addEventListener('resize', () => {
+    if(fireworksCanvas.style.display === "block"){
+      fireworksCanvas.width = fireworksCanvas.clientWidth;
+      fireworksCanvas.height = fireworksCanvas.clientHeight;
+      fwCx = fireworksCanvas.width / 2;
+      fwCy = fireworksCanvas.height / 2;
+
+      textCanvas.width = textCanvas.clientWidth;
+      textCanvas.height = textCanvas.clientHeight;
+      textCx = textCanvas.width / 2;
+      textCy = textCanvas.height / 2;
+      if(isTextReady) createTextParticles();
+    }
+  });
+</script>
+</body>
+</html>
